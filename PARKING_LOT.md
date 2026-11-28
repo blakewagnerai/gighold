@@ -4,3 +4,5 @@
 - Disable the booking form's submit button after the first click (needs a client component). Today a double-click can create two bookings and two Checkout Sessions.
 - bwai-brand kit 1.2: a disabled-button style for `.bwai-btn`. Kit 1.1.0 has none, so a disabled button looks live; M5.2 shows the admin action words as plain text instead (Blake's decision). Post-build, through skill-vetting.
 - Index on `stripe_events.booking_id` (parked at A2.1): the `stripe_events` RLS policy filters on that column, and Supabase's RLS guide says to index every column a policy filters on. Parked because the A2 contract is frozen; no measurable effect at demo data sizes. Not built.
+- A Sign out button on the `/admin` database-error screen (noted at A2.7b): that screen shows only the failure message, so a signed-in person has no way to sign out from it. Not built.
+- The Admin nav item can go back to `next/link` (noted at A2.7b): `/admin` now redirects to sign-in instead of answering 401, so the M7.2b reason for a plain link no longer applies. Not built.

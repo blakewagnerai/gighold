@@ -1,6 +1,6 @@
-# A1 — Structural guard test: change record
+# A1: Structural guard test: change record
 
-Contract: `SPEC_ADDENDUM.md`, "A1 — Structural guard test" (approved 2026-11-24).
+Contract: `SPEC_ADDENDUM.md`, "A1 - Structural guard test" (approved 2026-11-24).
 
 ## 1. What was asked
 

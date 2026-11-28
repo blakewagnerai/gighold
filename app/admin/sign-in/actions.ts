@@ -100,7 +100,7 @@ export async function signIn(formData: FormData): Promise<void> {
 }
 
 // Signs the current person out, then sends them to the sign-in page whatever
-// happened. Nothing calls this yet; the Sign out button arrives in A2.6.
+// happened. The Sign out button on the /admin page calls this.
 export async function signOut(): Promise<void> {
   try {
     const supabase = await getSessionClient();
