@@ -3,3 +3,4 @@
 - bwai-brand kit 1.2: a form-field component (label, input, error text). Kit 1.1.0 has none; / composes bwai-inset, bwai-focusable and bwai-t-app-body. Post-build, through skill-vetting.
 - Disable the booking form's submit button after the first click (needs a client component). Today a double-click can create two bookings and two Checkout Sessions.
 - bwai-brand kit 1.2: a disabled-button style for `.bwai-btn`. Kit 1.1.0 has none, so a disabled button looks live; M5.2 shows the admin action words as plain text instead (Blake's decision). Post-build, through skill-vetting.
+- Index on `stripe_events.booking_id` (parked at A2.1): the `stripe_events` RLS policy filters on that column, and Supabase's RLS guide says to index every column a policy filters on. Parked because the A2 contract is frozen; no measurable effect at demo data sizes. Not built.
