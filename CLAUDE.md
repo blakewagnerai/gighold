@@ -64,6 +64,7 @@ The first line of this file imports `AGENTS.md`, which `create-next-app` generat
 - typescript: 5.9.3
 - stripe: 23.2.0
 - @supabase/supabase-js: 2.119.2
+- @supabase/ssr: 0.12.7
 - vitest: 5.1.1
 - pg: 8.23.1
 - dotenv: 18.0.10
