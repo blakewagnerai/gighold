@@ -25,4 +25,4 @@ Known limit: this is a text scan, not a parser. It misses a table name built fro
 
 ## 4. How to roll it back
 
-Delete `tests/guard.test.ts` and this file, or `git revert` the A1 commit. Nothing else depends on the test. There is no database change and no deploy change to undo.
+Delete `tests/guard.test.ts` and this file, or `git revert` the two A1 commits (`2aeae18`, then `6bf39e2`). Nothing else depends on the test. There is no database change and no deploy change to undo.

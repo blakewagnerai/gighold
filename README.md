@@ -2,7 +2,7 @@
 
 ## What it is
 
-GigHold is a small demo app I built to demonstrate how I use Claude and Claude Code for vibe coding projects. It shows one Stripe payment pattern done properly: put a hold on a card, wait for a person to approve, then charge it. A customer asks a band to play a date and puts a $150 deposit on hold. The band approves, which charges the hold, or declines, which releases it. No money moves until someone decides.
+GigHold is a small demo app I built to show how I work with AI coding agents: I write a clear plan, direct Claude Code one step at a time, read what it produced with a critical eye, and verify each step before it ships. It shows one Stripe payment pattern done properly: put a hold on a card, wait for a person to approve, then charge it. A customer asks a band to play a date and puts a $150 deposit on hold. The band approves, which charges the hold, or declines, which releases it. No money moves until someone decides.
 
 GigHold demonstrates four things. 
 - The card is held, not charged, until approval. 

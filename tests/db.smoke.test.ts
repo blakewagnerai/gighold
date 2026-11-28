@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { withRollback } from "./db";
 
 // Smoke test for M2.4: proves DATABASE_URL connects and withRollback works.
-// D1-D7 come in the next step.
+// This file only proves the connection; the database tests are in the other tests/db.*.test.ts files.
 //
 // to_regclass returns NULL when the object does not exist (it does not raise),
 // much like OBJECT_ID('schema.table') in T-SQL. The ::text casts make pg
