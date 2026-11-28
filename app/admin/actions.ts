@@ -7,20 +7,29 @@
 //
 // An action is its own entry point. It runs as a POST identified by an action
 // ID, and "the route is reachable to anyone who can send the same POST", so
-// each action checks the admin credentials itself and never relies on
-// proxy.ts or the page having done it.
+// each action checks the session itself and never relies on proxy.ts or the
+// page having done it.
 // Source: node_modules/next/dist/docs/01-app/02-guides/server-actions.md ("Security")
 //         node_modules/next/dist/docs/01-app/02-guides/data-security.md
 //           ("Authentication and authorization": "Always re-verify inside the action")
+//
+// A2.6: both actions run AS THE SIGNED-IN PERSON. The database call goes
+// through the session client to a wrapper function that checks band
+// membership (SPEC_ADDENDUM A2 §2, decision 6). This file never touches the
+// secret-key client.
 
-import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import Stripe from "stripe";
-import { isAdminAuthorized } from "@/lib/adminAuth";
+import { decideAdminAccess, type SessionCheck } from "@/lib/adminAccess";
 import { idempotencyKey } from "@/lib/bookingStatus";
 import { getStripe } from "@/lib/stripe";
 import { isUuid } from "@/lib/stripeEventParams";
-import { getSupabase } from "@/lib/supabase";
+import { getSessionClient } from "@/lib/supabaseSession";
+
+// The session client's type, minus the null that getSessionClient() returns
+// when the settings are missing. Built from the function's own return type,
+// so it follows the installed @supabase/ssr without naming its generics.
+type SessionClient = NonNullable<Awaited<ReturnType<typeof getSessionClient>>>;
 
 // The only values ever put in /admin?notice=. app/admin/page.tsx maps each
 // one to a fixed message.
@@ -34,22 +43,79 @@ type Notice =
 type AdminAction = "capture" | "cancel";
 
 // Per action: the database function that makes the decision, the notice for
-// "sent to Stripe", and the label used in the server log.
+// "sent to Stripe", and the label used in the server log. The functions are
+// the member wrappers from migration 0003: each checks that the caller
+// belongs to the booking's band, then hands off to v1's begin_capture or
+// begin_cancel. A signed-in person has no EXECUTE on the v1 functions.
 const ACTIONS: Record<
   AdminAction,
-  { rpc: "begin_capture" | "begin_cancel"; started: Notice; label: string }
+  {
+    rpc: "begin_capture_as_member" | "begin_cancel_as_member";
+    started: Notice;
+    label: string;
+  }
 > = {
   capture: {
-    rpc: "begin_capture",
+    rpc: "begin_capture_as_member",
     started: "capture-started",
     label: "approveBooking",
   },
   cancel: {
-    rpc: "begin_cancel",
+    rpc: "begin_cancel_as_member",
     started: "cancel-started",
     label: "declineBooking",
   },
 };
+
+// THE SESSION CHECK for both actions (SPEC_ADDENDUM A2 §8, CLAUDE.md hard
+// rule 12). Returns the session client for a signed-in person, or throws
+// before any database or Stripe call. Not exported, so it is an ordinary
+// server function, not a Server Action.
+async function requireSessionClient(): Promise<SessionClient> {
+  // Step 1: the session client. null when SUPABASE_URL or
+  // SUPABASE_PUBLISHABLE_KEY is missing or empty.
+  const supabase = await getSessionClient();
+
+  // Step 2: getUser(), not getClaims() (A2 §2, decision 7). getClaims() only
+  // checks the token's signature. getUser() asks the Supabase Auth server,
+  // so it notices a session that was ended elsewhere, for example by Sign
+  // out on another device. These actions move money, so they pay for the
+  // extra network call.
+  // Source: https://supabase.com/docs/reference/javascript/auth-getuser
+  //   `const { data: { user } } = await supabase.auth.getUser()`
+  //   It "performs a network request to the Supabase Auth server", and the
+  //   value returned "is authentic and can be used to base authorization
+  //   rules on."
+  // That page does not say whether a failure comes back in `error` or is
+  // thrown, so both are handled: a throw counts as an error.
+  let check: SessionCheck = null;
+  if (supabase) {
+    try {
+      const { data, error } = await supabase.auth.getUser();
+      check = { userId: data.user?.id, error };
+    } catch {
+      check = { error: "getUser_threw" };
+    }
+  }
+
+  // Step 3: the one allow-or-deny decision (lib/adminAccess.ts). It fails
+  // closed: missing settings, any error, or no user id all mean deny.
+  const decision = decideAdminAccess({
+    settingsPresent: supabase !== null,
+    check,
+  });
+
+  // Step 4: on deny, throw. This is the pattern in the bundled docs;
+  // unauthorized() and forbidden() need an experimental next.config flag.
+  // `!supabase` repeats what the decision already covers; it is there so
+  // TypeScript knows the client is not null on the return line.
+  // Source: node_modules/next/dist/docs/01-app/02-guides/forms.md
+  //   (`throw new Error('Unauthorized')` at the top of the action)
+  if (!decision.allow || !supabase) {
+    throw new Error("Unauthorized");
+  }
+  return supabase;
+}
 
 // For the server log: Stripe's own error type and code (for example
 // "StripeInvalidRequestError" and "payment_intent_unexpected_state"), or the
@@ -67,13 +133,16 @@ function describeError(err: unknown): {
   return { errorType: typeof err, errorCode: null };
 }
 
-// Everything after the auth check, shared by both actions. Returns the notice
-// code; the caller redirects. It never reads the booking's status and never
-// runs UPDATE or DELETE (CLAUDE.md hard rule 8): begin_capture / begin_cancel
-// decide, and the webhook sets captured / canceled later.
+// Everything after the session check, shared by both actions. Returns the
+// notice code; the caller redirects. It never reads the booking's status and
+// never runs UPDATE or DELETE (CLAUDE.md hard rule 8): the member wrapper
+// functions decide, and the webhook sets captured / canceled later.
+// `supabase` is the signed-in person's session client from
+// requireSessionClient().
 async function beginAndSend(
   action: AdminAction,
   formData: FormData,
+  supabase: SessionClient,
 ): Promise<Notice> {
   const { rpc, started, label } = ACTIONS[action];
 
@@ -87,8 +156,8 @@ async function beginAndSend(
   // Configuration is checked before the database is touched, and outside the
   // try block, so a misconfigured server fails loudly and names the variable
   // instead of moving a booking to capture_pending and then being unable to
-  // call Stripe (same pattern as createBooking in app/actions.ts).
-  const supabase = getSupabase();
+  // call Stripe (same pattern as createBooking in app/actions.ts). The
+  // Supabase settings were already checked when the session client was built.
   const stripe = getStripe();
 
   // Set on the line before the Stripe call, so the catch block can tell a
@@ -100,6 +169,10 @@ async function beginAndSend(
     // authorized to capture_pending (or cancel_pending) only if it is still
     // authorized, and only then is its PaymentIntent id returned. A second
     // click, a second tab or a booking in any other status gets NULL.
+    // The wrapper also returns NULL when the booking belongs to another
+    // band or does not exist (A2 §6); the caller is never told which.
+    // It runs as the signed-in person: the session client sends that
+    // person's token, and the function reads their id with auth.uid().
     // Source: https://supabase.com/docs/reference/javascript/rpc
     //   `const { data, error } = await supabase.rpc('fn', { name: value })`
     // supabase-js reports a failure in `error` instead of throwing.
@@ -118,8 +191,8 @@ async function beginAndSend(
       return "db-error";
     }
 
-    // NULL back: someone else already started, or the booking is not waiting
-    // on a decision. No Stripe call.
+    // NULL back: someone else already started, the booking is not waiting
+    // on a decision, or it is not this person's to decide. No Stripe call.
     const paymentIntentId: unknown = data;
     if (typeof paymentIntentId !== "string" || paymentIntentId === "") {
       return "in-progress";
@@ -163,20 +236,13 @@ async function beginAndSend(
 // Approve: charge the hold. The final status, captured, is set by the webhook
 // when Stripe confirms, never here.
 export async function approveBooking(formData: FormData): Promise<void> {
-  // AUTH, the first thing the action does (SPEC.md section 8, CLAUDE.md hard
-  // rule 12). Not authorized: throw before any database or Stripe call. This
-  // is the pattern in the bundled docs; unauthorized() and forbidden() need
-  // an experimental next.config flag.
-  // Source: node_modules/next/dist/docs/01-app/03-api-reference/04-functions/headers.md
-  //   ("Using the Authorization header")
-  // Source: node_modules/next/dist/docs/01-app/02-guides/forms.md
-  //   (`throw new Error('Unauthorized')` at the top of the action)
-  const authorization = (await headers()).get("authorization");
-  if (!isAdminAuthorized(authorization)) {
-    throw new Error("Unauthorized");
-  }
+  // SESSION CHECK, the first thing the action does (SPEC_ADDENDUM A2 §8,
+  // CLAUDE.md hard rule 12). Not signed in: requireSessionClient() throws
+  // "Unauthorized" before any database or Stripe call. Signed in: it returns
+  // that person's session client, which the database call below uses.
+  const supabase = await requireSessionClient();
 
-  const notice = await beginAndSend("capture", formData);
+  const notice = await beginAndSend("capture", formData, supabase);
 
   // redirect() works by throwing, so it sits here, outside any try/catch.
   // The code comes from the fixed Notice list, never from the request.
@@ -188,13 +254,10 @@ export async function approveBooking(formData: FormData): Promise<void> {
 // Decline: release the hold. The final status, canceled, is set by the
 // webhook when Stripe confirms, never here.
 export async function declineBooking(formData: FormData): Promise<void> {
-  // AUTH, first. Same check and same sources as approveBooking.
-  const authorization = (await headers()).get("authorization");
-  if (!isAdminAuthorized(authorization)) {
-    throw new Error("Unauthorized");
-  }
+  // SESSION CHECK, first. Same check as approveBooking.
+  const supabase = await requireSessionClient();
 
-  const notice = await beginAndSend("cancel", formData);
+  const notice = await beginAndSend("cancel", formData, supabase);
 
   // Outside any try/catch, as in approveBooking.
   redirect(`/admin?notice=${notice}`);

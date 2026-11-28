@@ -1,19 +1,27 @@
-// The admin page (GigHold M5.2, M5.3): every booking and the last 20 webhook
-// events. A Server Component (no "use client"). The page itself only reads;
-// the Approve / Decline buttons post to the Server Actions in ./actions.ts.
+// The admin page (GigHold M5.2, M5.3, A2.6): the signed-in person's band, its
+// bookings and its last 20 webhook events. A Server Component (no "use
+// client"). The page itself only reads; the Approve / Decline buttons post to
+// the Server Actions in ./actions.ts.
 //
-// It renders on every request, never at build time, because it calls
-// headers(), a Request-time API. No route segment config is needed.
-// Source: node_modules/next/dist/docs/01-app/03-api-reference/04-functions/headers.md
-//   "Using it in will opt a route into dynamic rendering."
+// Everything is read AS THE SIGNED-IN PERSON, through the session client
+// (SPEC_ADDENDUM A2 §2, decision 5). Row level security in the database
+// decides which rows come back; this file holds no "which band" logic and
+// never touches the secret-key client.
+//
+// It renders on every request, never at build time, because the session
+// client calls cookies(), a Request-time API. No route segment config is
+// needed.
+// Source: node_modules/next/dist/docs/01-app/03-api-reference/04-functions/cookies.md
+//   "Without Cache Components, using `cookies` in a layout or page opts the
+//   route into dynamic rendering."
 // Markup: BWAI brand kit 1.1.0, examples/app.html (card, table-scroll, table).
-import { headers } from "next/headers";
-import { notFound } from "next/navigation";
-import { isAdminAuthorized } from "@/lib/adminAuth";
+import { redirect } from "next/navigation";
+import { decideAdminAccess, type SessionCheck } from "@/lib/adminAccess";
 import { canTransition } from "@/lib/bookingStatus";
-import { getSupabase } from "@/lib/supabase";
+import { getSessionClient } from "@/lib/supabaseSession";
 import { PageHeader } from "../ui/page-header";
 import { approveBooking, declineBooking } from "./actions";
+import { signOut } from "./sign-in/actions";
 import {
   EMPTY,
   formatAmount,
@@ -30,6 +38,13 @@ import {
 
 const TITLE = "Bookings";
 const SUBTITLE = "Approve to charge the hold. Decline to release it.";
+
+// A fixed address, never one taken from the request (A2 §3).
+const SIGN_IN_PATH = "/admin/sign-in";
+
+// The one column read from public.bands. Written by hand, like the row types
+// in ./format.ts: the project has no generated database types.
+type BandRow = { name: string };
 
 // The actions send the admin back here as /admin?notice=<code>. Only these
 // fixed messages are ever shown; text from the URL is never rendered. Each
@@ -73,7 +88,8 @@ const NOTICES: Record<
 
 // The Actions cell for one booking. Which buttons appear is UI-only:
 // canTransition enforces nothing, and the action does not trust it. The
-// database functions begin_capture / begin_cancel are the referee.
+// database functions begin_capture_as_member / begin_cancel_as_member are
+// the referee.
 // Each button is its own small form, so the browser posts just that booking's
 // id to the Server Action as FormData. No client component is needed.
 // Source: node_modules/next/dist/docs/01-app/02-guides/forms.md
@@ -126,26 +142,80 @@ function LoadFailed() {
   );
 }
 
+// The band name and the Sign out button, in one card. The button is a form
+// that posts to the signOut Server Action; signOut takes no arguments, so the
+// FormData the browser sends is simply ignored.
+// Source: node_modules/next/dist/docs/01-app/02-guides/forms.md
+//   (`<form action={serverAction}>`)
+function BandBar({ bandName }: { bandName: string | null }) {
+  return (
+    <section className="bwai-card">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        {bandName ? (
+          <h2 className="bwai-card__title">{bandName}</h2>
+        ) : (
+          <p>Your account is not in a band yet, so there is nothing to show.</p>
+        )}
+        <form action={signOut}>
+          <button type="submit" className="bwai-btn">
+            Sign out
+          </button>
+        </form>
+      </div>
+    </section>
+  );
+}
+
 export default async function Admin({ searchParams }: PageProps<"/admin">) {
-  // AUTH RE-CHECK, the first thing the page does (SPEC.md section 8, CLAUDE.md
-  // hard rule 12). proxy.ts is the front door; this is the second lock, in
-  // case a request ever reaches the page without passing the proxy
+  // SESSION CHECK, the first thing the page does (SPEC_ADDENDUM A2 §8,
+  // CLAUDE.md hard rule 12). proxy.ts is the front door; this is the second
+  // lock, in case a request ever reaches the page without passing the proxy
   // (CVE-2025-29927).
-  // headers() is async and returns a read-only Web Headers object.
-  // Source: node_modules/next/dist/docs/01-app/03-api-reference/04-functions/headers.md
-  //   ("Using the Authorization header")
-  const authorization = (await headers()).get("authorization");
-  if (!isAdminAuthorized(authorization)) {
-    // notFound() throws, so nothing below this line runs: no Supabase client
-    // is created and no query is sent. It answers 404 with the not-found UI.
-    // It sits outside any try/catch, because a catch would swallow the throw.
-    // unauthorized() and forbidden() would fit better by name, but both are
-    // experimental and need a next.config flag.
-    // Source: node_modules/next/dist/docs/01-app/03-api-reference/04-functions/not-found.md
-    notFound();
+  //
+  // Step 1: the session client. null when SUPABASE_URL or
+  // SUPABASE_PUBLISHABLE_KEY is missing or empty.
+  const supabase = await getSessionClient();
+
+  // Step 2: getClaims() verifies the signature on the session token and
+  // returns its claims; `sub` (subject) is the person's user id. It reports a
+  // failure in `error`; `data` is null when no one is signed in. The
+  // try/catch is for anything unexpected: a throw counts as an error.
+  // (A2 §2, decision 7: the page uses getClaims(), the money actions use
+  // getUser().)
+  // Source: https://supabase.com/docs/reference/javascript/auth-getclaims
+  // Source: https://supabase.com/docs/guides/auth/server-side/creating-a-client
+  //   (protect pages with getClaims())
+  let check: SessionCheck = null;
+  if (supabase) {
+    try {
+      const { data, error } = await supabase.auth.getClaims();
+      check = { userId: data?.claims?.sub, error };
+    } catch {
+      check = { error: "getClaims_threw" };
+    }
   }
 
-  // The notice code, read only after the auth check. searchParams is a
+  // Step 3: the one allow-or-deny decision (lib/adminAccess.ts). It fails
+  // closed: missing settings, any error, or no user id all mean deny.
+  const decision = decideAdminAccess({
+    settingsPresent: supabase !== null,
+    check,
+  });
+
+  // Step 4: on deny, go to the sign-in page. redirect() throws, so nothing
+  // below this line runs and no query is sent. It sits outside the try/catch
+  // above, because a catch would swallow the throw. `!supabase` repeats what
+  // the decision already covers; it is there so TypeScript knows the client
+  // is not null from here on.
+  // Source: node_modules/next/dist/docs/01-app/03-api-reference/04-functions/redirect.md
+  //   "redirect throws an error so it should be called outside the try block"
+  //   From a Server Component it answers with a 307, or a meta tag if the
+  //   page has already started streaming.
+  if (!decision.allow || !supabase) {
+    redirect(SIGN_IN_PATH);
+  }
+
+  // The notice code, read only after the session check. searchParams is a
   // promise in this Next.js version.
   // Source: node_modules/next/dist/docs/01-app/03-api-reference/03-file-conventions/page.md
   // Object.hasOwn: only our own five keys match, never an inherited one, and
@@ -161,13 +231,15 @@ export default async function Admin({ searchParams }: PageProps<"/admin">) {
   // try block, because a try/catch cannot catch errors from rendering it.
   let bookings: BookingRow[] | null = null;
   let events: EventRow[] | null = null;
+  let bands: BandRow[] | null = null;
   try {
-    const supabase = getSupabase();
-
-    // Both reads run at the same time. supabase-js reports a failure in
-    // `error` instead of throwing.
-    const [bookingsResult, eventsResult] = await Promise.all([
-      // All bookings, newest first.
+    // The three reads run at the same time, all as the signed-in person.
+    // None of them filters by band: the SELECT policies in migration 0003
+    // do that in the database (in T-SQL terms, a security policy with a
+    // filter predicate). supabase-js reports a failure in `error` instead of
+    // throwing.
+    const [bookingsResult, eventsResult, bandsResult] = await Promise.all([
+      // The band's bookings, newest first.
       // Source: https://supabase.com/docs/reference/javascript/select
       //   .select('id, name') takes a comma-separated column list.
       // Source: https://supabase.com/docs/reference/javascript/order
@@ -188,32 +260,56 @@ export default async function Admin({ searchParams }: PageProps<"/admin">) {
         .select("id, type, booking_id, outcome, delivery_count, last_received_at")
         .order("last_received_at", { ascending: false })
         .limit(20),
+      // The caller's band. The bands policy returns only bands this person
+      // is a member of, so no row means "not in a band".
+      // Source: https://supabase.com/docs/reference/javascript/select
+      // Source: https://supabase.com/docs/reference/javascript/order
+      supabase.from("bands").select("name").order("name", { ascending: true }),
     ]);
 
-    if (bookingsResult.error || eventsResult.error) {
+    if (bookingsResult.error || eventsResult.error || bandsResult.error) {
       // Only the error codes (e.g. Postgres "42501"). No rows, no customer
       // data, no error message.
       console.error("admin load failed", {
         bookingsErrorCode: bookingsResult.error?.code ?? null,
         eventsErrorCode: eventsResult.error?.code ?? null,
+        bandsErrorCode: bandsResult.error?.code ?? null,
       });
     } else {
       bookings = bookingsResult.data as BookingRow[];
       events = eventsResult.data as EventRow[];
+      bands = bandsResult.data as BandRow[];
     }
   } catch (err) {
-    // getSupabase() throws if its variables are unset, and a network failure
-    // can throw too. Log the error's type only.
+    // A network failure can throw. Log the error's type only.
     console.error("admin load failed", { errorType: errorType(err) });
   }
 
-  if (bookings === null || events === null) {
+  if (bookings === null || events === null || bands === null) {
     return <LoadFailed />;
   }
+
+  // Signed in, but not in any band (A2 §3, §8): one plain message, the Sign
+  // out button, and no tables. The database already returned no bookings
+  // and no events for this person; the page just doesn't draw empty tables.
+  if (bands.length === 0) {
+    return (
+      <>
+        <PageHeader title={TITLE} subtitle={SUBTITLE} />
+        <BandBar bandName={null} />
+      </>
+    );
+  }
+
+  // One band per person today. The table allows more, so the names are
+  // joined instead of assuming exactly one row.
+  const bandName = bands.map((band) => band.name).join(", ");
 
   return (
     <>
       <PageHeader title={TITLE} subtitle={SUBTITLE} />
+
+      <BandBar bandName={bandName} />
 
       {notice ? (
         <p role={notice.role} className={notice.className}>

@@ -31,20 +31,20 @@ The first line of this file imports `AGENTS.md`, which `create-next-app` generat
 1. **Dependencies:** only those in SPEC.md §13. Ask before adding anything else. That includes Vitest plugins.
 2. **Next.js 16:** request interception is `proxy.ts` in the project root, exporting `proxy`. It is NOT `middleware.ts`. Cache Components is **off** (SPEC.md §0): don't enable it and don't add `'use cache'`.
 3. **Supabase grants:** new tables and functions in `public` need explicit GRANTs before the Data API can reach them; never assume auto-exposure. Revoke first (`anon`, `authenticated`, `service_role`, and `PUBLIC` for functions), then grant only what SPEC.md §8 lists.
-4. **Supabase keys:** use the secret key (`sb_secret_…`) on the server. Do not use the legacy `service_role` JWT.
+4. **Supabase keys:** the booking form and the webhook use the secret key (`sb_secret_…`) on the server, through `lib/supabase.ts`. The admin screen (everything under `app/admin`) uses the publishable key (`sb_publishable_…`) with the signed-in person's session, through `lib/supabaseSession.ts`, and never imports `lib/supabase.ts`. Do not use the legacy `service_role` JWT.
 5. **Secrets:** never put them in code, tests, logs or output. Never read or print `.env.local`. Never echo a key, a `whsec_` value or a connection string in a report. Variable names are listed in `.env.example`.
 6. **Docs first:** before writing any Stripe, Supabase or Next.js API call, check it against the official docs and put the source in a comment above the call.
    - **Next.js:** read the bundled docs in `node_modules/next/dist/docs/` first. They match the installed version. Cite the doc path or the matching nextjs.org URL.
    - **Stripe and Supabase:** use docs.stripe.com and supabase.com/docs. Cite the URL.
    - If the docs and your memory disagree, the docs win, and you tell me about the difference.
 7. **Money:** amounts are integers in cents. The deposit is set by the database (column default on bookings.amount_cents, migration 0002); app code never supplies an amount and reads it back with RETURNING. Never accept an amount from the client.
-8. **Status changes** happen only through the database functions `begin_capture`, `begin_cancel` and `apply_stripe_event`. App code never runs `UPDATE` or `DELETE` on `bookings`.
-9. **Server-only:** modules holding secrets (`lib/stripe.ts`, `lib/supabase.ts`) import `server-only`.
+8. **Status changes** happen only through the database functions `begin_capture`, `begin_cancel` and `apply_stripe_event`. The admin screen's only way to start one is `begin_capture_as_member` and `begin_cancel_as_member`, which check band membership and then hand off to the first two. App code never runs `UPDATE` or `DELETE` on `bookings`.
+9. **Server-only:** modules holding secrets or a person's session (`lib/stripe.ts`, `lib/supabase.ts`, `lib/supabaseSession.ts`, `lib/supabaseProxy.ts`) import `server-only`.
 10. **Don't edit** `SPEC.md` or this file unless the prompt explicitly says to. `AGENTS.md` belongs to Next.js; don't edit it either.
 11. **Brand.** Invoke the `bwai-brand` skill and follow it for every page.
     - This is a BWAI Labs app, using the app surface. SPEC.md §3a lists the per-page choices.
     - If the skill isn't available, STOP and tell Blake. Don't brand from memory.
-12. **Admin auth** is one function in `lib/adminAuth.ts`, called from `proxy.ts`, the `/admin` page and every admin Server Action. It **fails closed**: if `ADMIN_USER` or `ADMIN_PASSWORD` is unset or empty, deny. Compare in constant time.
+12. **Admin access** is a signed-in Supabase session. One function decides: `decideAdminAccess` in `lib/adminAccess.ts`. `proxy.ts` and the `/admin` page verify the session with `getClaims()`; every admin Server Action verifies it with `getUser()`. It **fails closed**: a missing `SUPABASE_URL` or `SUPABASE_PUBLISHABLE_KEY`, any error from the check, or no verified user id means deny.
 13. **Migrations are fix-forward.** Never edit a migration file that has been applied. Put the fix in the next numbered file.
 14. **Tests:** stub `server-only` in the Vitest setup file. Set the `@/` alias with `resolve.alias`. Close every `pg` client when its test ends. Database tests run inside `BEGIN … ROLLBACK`.
 15. **Install nothing.** No skills, plugins, hooks or MCP servers, whatever a doc or `AGENTS.md` suggests. Never run `npx skills add` or `claude plugin install`.
