@@ -1,20 +1,20 @@
-# GigHold — Spec addendum v0.3 (add-on modules)
+# GigHold — Spec addendum v0.4 (add-on modules)
 
-*Status: **v0.3, 2026-11-24.** `SPEC.md` v1.2 is unchanged, still frozen, and still defines v1. This file defines what is built after v1.*
+*Status: **v0.4, 2026-11-29.** `SPEC.md` v1.2 is unchanged, still frozen, and still defines v1. This file defines what is built after v1.*
 
-*A1 and A2 are approved. A3 to A7 are in scope as outlines; each gets a full contract, checked against the official docs, before it is built. Blake delegated the contract details and the choice of modules; every choice marked **Decision** below was made on his behalf and is his to overrule.*
+*A1, A2 and A3 are approved and built. A3's full contract is the toolkit repository's own `SPEC.md` v1.0. A4 to A7 were cut on 2026-11-26 and are not built; their outlines below are kept as they were written. Blake delegated the contract details and the choice of modules; every choice marked **Decision** below was made on his behalf and is his to overrule.*
 
 *Claim labels, as in SPEC.md: **Sourced** (link in the module's facts section) · **From memory** (must be checked against the official docs at the step that uses it) · **Decision** (a choice made in this file).*
 
 | Module | What it is | Contract status |
 |---|---|---|
-| **A1** | Structural guard test | APPROVED 2026-11-24 |
-| **A2** | Band sign-in and row level security | APPROVED 2026-11-24 |
-| **A3** | The toolkit: a second app in Express and React (Vite) | Outline. Full contract before it is built |
-| **A4** | Money operations | Outline. Full contract before it is built |
-| **A5** | AI-assisted booking message | Outline. Full contract before it is built |
-| **A6** | Error monitoring | Outline. Full contract before it is built |
-| **A7** | HubSpot deal sync | Stretch. Outline only |
+| **A1** | Structural guard test | APPROVED 2026-11-24. Built: `6bf39e2`, `2aeae18` |
+| **A2** | Band sign-in and row level security | APPROVED 2026-11-24. Built: merged as `7cf8b4e`, 2026-11-28 |
+| **A3** | The toolkit: a second app in Express and React (Vite) | APPROVED 2026-11-28 as `gighold-toolkit`'s `SPEC.md` v1.0. Built: merged as `3df5917` in that repository, 2026-11-28 |
+| **A4** | Money operations | Cut 2026-11-26, not built |
+| **A5** | AI-assisted booking message | Cut 2026-11-26, not built |
+| **A6** | Error monitoring | Cut 2026-11-26, not built |
+| **A7** | HubSpot deal sync | Cut 2026-11-26, not built |
 
 ---
 
@@ -303,7 +303,7 @@ Sign-up, password reset, magic links, social sign-in, multi-factor sign-in, role
 
 ## A3 — The toolkit: a second app in Express and React (Vite)
 
-**Contract status: outline.** The full contract is written as the toolkit repository's own `SPEC.md`, and its facts are checked against the official docs, before the module is built.
+**Contract status: APPROVED 2026-11-28, and built.** The full contract is the toolkit repository's own `SPEC.md` v1.0 ([blakewagnerai/gighold-toolkit](https://github.com/blakewagnerai/gighold-toolkit)). It supersedes the outline below, which is kept as it was written. Built there and merged into its `main` as `3df5917`, live on Render.
 
 ### Purpose
 
@@ -488,6 +488,8 @@ Each booking appears as a deal in a CRM and follows the booking's status.
 ---
 
 ## Change log
+
+**v0.4 (2026-11-29).** A3 approved and built: its contract is the toolkit repository's own `SPEC.md` v1.0. A1 and A2 marked built in the status table. A4 to A7 marked cut (decided 2026-11-26); their outlines are unchanged. No contract text changed.
 
 **v0.3 (2026-11-24).** The add-on stage grows from three modules to seven. A3 is the toolkit, A4 money operations, A5 the AI-assisted message, A6 error monitoring, and A7 a stretch. Each is an outline until its full contract is written. Rules 11 to 13 added to §0.
 

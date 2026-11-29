@@ -18,6 +18,8 @@ GigHold is a BWAI Labs app, so it ships in my shop's own brand.
 
 It runs against a Stripe sandbox only. No real money moves, and only [Stripe test cards](https://docs.stripe.com/testing) work.
 
+**Companion app:** [gighold-toolkit](https://github.com/blakewagnerai/gighold-toolkit), an Express API and a React workbench on Render that drafts short messages with an LLM. It is add-on A3, with its own repository, spec and tests.
+
 | Piece | Version |
 |---|---|
 | Node.js | 24 |
@@ -228,7 +230,7 @@ This runs the unit tests, the guard tests and the database tests: 6 files, 27 te
 
 ## How it was built
 
-I built GigHold with Claude Code over three days in November 2026, from a written spec that I produced with Claude before I started. I had never written TypeScript, Next.js or React before this build. I am a career developer.  My 20+ years of SQL Server are a big part of why the money rules live in Postgres.
+I built GigHold with Claude Code over four days in November 2026, v1.0 in the first three, from a written spec that I produced with Claude before I started. I had never written TypeScript, Next.js or React before this build. I am a career developer.  My 20+ years of SQL Server are a big part of why the money rules live in Postgres.
 
 The process was deliberately slow. SPEC.md was frozen before the first line of code. CLAUDE.md holds the rules the agent works under: a dependency allowlist, docs before code, no direct UPDATE or DELETE on bookings, and no secrets in code. Each step was one prompt with an ID, a list of files the agent was allowed to touch, and a hard stop. I reviewed every plan, approved every file write, compared the agent's report against git status, and ran every acceptance check myself. A step wasn't done because the agent said so. Everything produced by Claude Code was double checked by Claude Desktop, and manual review was done by me.
 
